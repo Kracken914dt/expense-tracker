@@ -2,7 +2,6 @@ import express from "express";
 import cors from "cors";
 import morgan from "morgan";
 import dotenv from "dotenv";
-import fs from "fs";
 import { connectDb } from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import expenseRoutes from "./routes/expenseRoutes.js";
@@ -12,46 +11,37 @@ import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
 
 dotenv.config();
 
+console.log("=== SERVER STARTUP V8 ===");
+console.log("AWS_REGION:", process.env.AWS_REGION);
+console.log("SNS_TOPIC_ARN:", process.env.SNS_TOPIC_ARN);
+console.log("SQS_QUEUE_URL:", process.env.SQS_QUEUE_URL);
+console.log("AWS_ACCESS_KEY_ID set:", !!process.env.AWS_ACCESS_KEY_ID);
+console.log("AWS_SECRET_ACCESS_KEY set:", !!process.env.AWS_SECRET_ACCESS_KEY);
+console.log("AWS_SESSION_TOKEN set:", !!process.env.AWS_SESSION_TOKEN);
+console.log("=== END STARTUP ===");
+
 const app = express();
 
-const mongoUri = process.env.MONGO_URI || "";
-const runningInDocker = fs.existsSync("/.dockerenv");
-if (mongoUri.includes("mongodb://mongo") && !runningInDocker) {
-  console.warn(
-    "Si estás desarrollando localmente, cambia MONGO_URI a mongodb://localhost:27017/expense_tracker en tu archivo .env"
-  );
-}
-
 app.use(express.json());
-const allowedOrigins = (process.env.CLIENT_ORIGIN || "http://localhost:3000,http://localhost:5173")
-  .split(",")
-  .map((origin) => origin.trim())
-  .filter(Boolean);
-const allowAllOrigins = allowedOrigins.includes("*");
-
-app.use(
-  cors({
-    origin(origin, callback) {
-      // Permite herramientas sin origin (curl, postman), todos los orígenes con '*',
-      // o solo los orígenes configurados.
-      if (!origin || allowAllOrigins || allowedOrigins.includes(origin)) {
-        return callback(null, true);
-      }
-      return callback(new Error("Not allowed by CORS"));
-    },
-    credentials: true
-  })
-);
+// Modo pruebas: permite requests desde cualquier origen.
+app.use(cors({ origin: true, credentials: true }));
 app.use(morgan("dev"));
 
 app.get("/", (req, res) => {
   res.json({ status: "ok", service: "expense-tracker-api" });
 });
 
-app.use("/api/auth", authRoutes);
-app.use("/api/expenses", expenseRoutes);
-app.use("/api/dashboard", dashboardRoutes);
-app.use("/api/budget", budgetRoutes);
+const routeMounts = [
+  ["auth", authRoutes],
+  ["expenses", expenseRoutes],
+  ["dashboard", dashboardRoutes],
+  ["budget", budgetRoutes]
+];
+
+routeMounts.forEach(([segment, router]) => {
+  app.use(`/api/${segment}`, router);
+  app.use(`/${segment}`, router);
+});
 
 app.use(notFound);
 app.use(errorHandler);
